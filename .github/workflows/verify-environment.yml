@@ -1,0 +1,20 @@
+name: Verify signing environment without credentials
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'sapien3d/kindred-release-authority' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: kindred-release-publisher
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Run synthetic regression tests only
+        run: /usr/bin/python3 -m unittest discover -p 'test_*.py' -v
+      - name: Confirm no real signing or publishing
+        run: echo "Approved environment reached; synthetic tests only. No signing secrets used."
