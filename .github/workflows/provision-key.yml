@@ -1,0 +1,72 @@
+name: One-time Kindred publisher key provisioning
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Type CREATE_INDEPENDENT_PUBLISHER_KEY
+        required: true
+permissions: {}
+concurrency:
+  group: independent-kindred-authority
+  cancel-in-progress: false
+jobs:
+  provision:
+    if: github.repository == 'sapien3d/kindred-release-authority' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.confirmation == 'CREATE_INDEPENDENT_PUBLISHER_KEY'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: kindred-release-publisher
+    steps:
+      - name: Generate distinct publisher key and store directly in protected environment
+        env:
+          GH_TOKEN: ${{ secrets.KINDRED_PUBLISHER_BOOTSTRAP_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          # Never checkout code or run a third-party action in this key job.
+          # gh encrypts the secret locally; private bytes go via stdin, not
+          # arguments, files, artifacts, output, or workflow dispatch inputs.
+          /usr/bin/python3 - <<'PY'
+          import base64, hashlib, json, os, subprocess
+          from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+          from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat, PrivateFormat, NoEncryption
+
+          if not os.environ.get("GH_TOKEN"):
+              raise SystemExit("Require owner-provisioned temporary environment-only token")
+          repo="sapien3d/kindred-release-authority"
+          env="kindred-release-publisher"
+          prefix="repos/"+repo+"/environments/"+env
+          def gh(args, value=None):
+              result=subprocess.run(["gh",*args],input=value,capture_output=True,timeout=30)
+              if result.returncode:
+                  raise SystemExit("GitHub environment provisioning operation failed; inspect settings before retry")
+              return result.stdout
+          # Never overwrite an existing key or trust pin. If any step fails,
+          # require manual review; do not generate a second key blindly.
+          for category,field,name in (
+              ("secrets","secrets","KINDRED_RELEASE_KEY_B64"),
+              ("variables","variables","KINDRED_RELEASE_PUBLIC_SHA256")):
+              inventory=json.loads(gh(["api",prefix+"/"+category+"?per_page=100"]))
+              if inventory["total_count"]!=len(inventory[field]):
+                  raise SystemExit("Environment inventory not fully inspected")
+              if any(item["name"]==name for item in inventory[field]):
+                  raise SystemExit("Publisher identity already exists; refusing overwrite")
+          key=Ed25519PrivateKey.generate()
+          private=key.private_bytes(Encoding.Raw,PrivateFormat.Raw,NoEncryption())
+          public=key.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw)
+          fingerprint=hashlib.sha256(public).hexdigest()
+          # Set the secret before publishing the public pin. A partial failure
+          # leaves signing disabled until explicit owner review.
+          gh(["secret","set","KINDRED_RELEASE_KEY_B64","--repo",repo,"--env",env],
+              base64.b64encode(private))
+          gh(["api","--method","POST",prefix+"/variables","-f","name=KINDRED_RELEASE_PUBLIC_SHA256",
+              "-f","value="+fingerprint])
+          actual=json.loads(gh(["api",prefix+"/variables/KINDRED_RELEASE_PUBLIC_SHA256"]))
+          if actual["value"]!=fingerprint:
+              raise SystemExit("Fingerprint readback failed; do not activate publisher")
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as summary:
+              summary.write("## Independent publisher public identity\n\n")
+              summary.write("Public key (raw 32-byte hexadecimal): "+public.hex()+"\n\n")
+              summary.write("SHA-256 fingerprint: "+fingerprint+"\n\n")
+              summary.write("Owner: remove the temporary environment bootstrap secret and revoke its token now. Never copy the private key to the NAS.\n")
+          print("Publisher key stored; public identity recorded in job summary.")
+          PY

@@ -1,0 +1,37 @@
+name: Independent Kindred release signing
+on:
+  workflow_dispatch:
+    inputs:
+      approved_record:
+        description: Owner-reviewed unsigned build JSON (public release metadata)
+        required: true
+      approved_sha256:
+        description: Exact SHA-256 from private build summary
+        required: true
+permissions: {}
+concurrency:
+  group: independent-kindred-authority
+  cancel-in-progress: false
+jobs:
+  sign:
+    if: github.repository == 'sapien3d/kindred-release-authority' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: kindred-release-publisher
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Verify and sign only owner-reviewed immutable release
+        env:
+          GH_TOKEN: ${{ secrets.KINDRED_SOURCE_READER }}
+          REGISTRY_TOKEN: ${{ github.token }}
+          RELEASE_KEY: ${{ secrets.KINDRED_RELEASE_KEY_B64 }}
+          PUBLIC_FINGERPRINT: ${{ vars.KINDRED_RELEASE_PUBLIC_SHA256 }}
+          APPROVED_RECORD: ${{ inputs.approved_record }}
+          APPROVED_SHA256: ${{ inputs.approved_sha256 }}
+        run: /usr/bin/python3 sign_approved.py
