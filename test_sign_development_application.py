@@ -29,6 +29,15 @@ class ApplicationAuthorizationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_record(canonical(self.record()).decode(),"0"*64)
 
+    def test_maintenance_development_advances_baseline(self):
+        r=dict(self.record(),version="0.20.1-dev1",baseline_version="0.20.0-dev2")
+        self.assertEqual(self.reviewed(r),r)
+        for version in ("0.20.1","0.20.2-dev1","0.20.0-dev2"):
+            with self.assertRaises(ValueError):
+                self.reviewed(dict(r,version=version))
+        with self.assertRaises(ValueError):
+            self.reviewed(dict(r,baseline_version="0.20.1-dev1"))
+
     def test_exact_envelope(self):
         now=datetime(2026,12,4,tzinfo=timezone.utc)
         key=Ed25519PrivateKey.generate()
@@ -44,6 +53,7 @@ class ApplicationAuthorizationTests(unittest.TestCase):
         def get(path,**kwargs):
             if path=="pulls/99": return {"state":"closed"}
             if path=="git/ref/heads/main": return {"ref":"refs/heads/main","object":{"sha":"c"*40}}
+            if path=="contents/VERSION?ref="+"a"*40: return "0.20.0-dev2"
             raise AssertionError(path)
         with self.assertRaises(ValueError):
             qualify(self.record(),get=get)
