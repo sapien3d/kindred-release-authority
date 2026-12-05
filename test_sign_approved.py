@@ -36,6 +36,25 @@ class Authority(unittest.TestCase):
         verify_build(r,get)
         job["steps"][-1]["conclusion"]="skipped"
         with self.assertRaises(ValueError):verify_build(r,get)
+    def test_owner_event_build_requires_development_and_actual_request_steps(self):
+        r=record(); repo={"full_name":"sapien3d/kindred"}
+        run=dict(id=4,run_attempt=1,status="completed",conclusion="success",event="issue_comment",head_branch="main",
+                 repository=repo,head_repository=repo,path=".github/workflows/trusted-installer-publisher.yml",
+                 head_sha="f"*40,actor={"login":"sapien3d"})
+        steps=BUILD_STEPS+("Parse authorized request without executing comment content",
+                           "Restrict comment requests to development channel")
+        job=dict(name="build",head_sha="f"*40,run_id=4,status="completed",conclusion="success",
+                 steps=[dict(name=s,status="completed",conclusion="success") for s in steps])
+        get=lambda p: run if p=="actions/runs/4" else dict(total_count=1,jobs=[job])
+        verify_build(r,get)
+        for version in ("0.20.0", "0.20.0-beta"):
+            with self.assertRaises(ValueError):verify_build(dict(r,version=version),get)
+        run["actor"]={"login":"untrusted"}
+        with self.assertRaises(ValueError):verify_build(r,get)
+        run["actor"]={"login":"sapien3d"}
+        job["steps"][-1]["conclusion"]="skipped"
+        with self.assertRaises(ValueError):verify_build(r,get)
+
     def test_exact_image_and_distinct_signature_domains(self):
         r=record(); role="installer"
         image=dict(Id=r["installer_id"],Os="linux",Architecture="amd64",RepoDigests=[r["installer_ref"]],
