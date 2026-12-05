@@ -67,12 +67,15 @@ def verify_build(r,get=api):
     run=get("actions/runs/"+r["build_run"])
     if (run.get("id")!=int(r["build_run"]) or run.get("run_attempt")!=int(r["build_attempt"])
             or run.get("status")!="completed" or run.get("conclusion")!="success"
-            or run.get("event")!="workflow_dispatch" or run.get("head_branch")!="main"
+            or run.get("event") not in ("workflow_dispatch", "issue_comment") or run.get("head_branch")!="main"
             or run.get("repository",{}).get("full_name")!=REPO
             or run.get("head_repository",{}).get("full_name")!=REPO
             or run.get("path","").split("@")[0]!=BUILD_PATH
             or not SHA.fullmatch(run.get("head_sha",""))):
         raise ValueError("Private build run did not pass")
+    event_request = run.get("event") == "issue_comment"
+    if event_request and (not DEV.fullmatch(r["version"]) or run.get("actor", {}).get("login") != "sapien3d"):
+        raise ValueError("Require owner development publication request")
     inventory=get("actions/runs/"+r["build_run"]+"/attempts/"+r["build_attempt"]+"/jobs?per_page=100")
     jobs=inventory.get("jobs",[])
     if inventory.get("total_count")!=len(jobs):
@@ -84,7 +87,8 @@ def verify_build(r,get=api):
     if (job.get("head_sha")!=run["head_sha"] or job.get("run_id")!=run["id"]
             or job.get("status")!="completed" or job.get("conclusion")!="success"):
         raise ValueError("Private build job did not pass")
-    for step in BUILD_STEPS:
+    required = BUILD_STEPS + (("Parse authorized request without executing comment content", "Restrict comment requests to development channel") if event_request else ())
+    for step in required:
         matches=[s for s in job.get("steps",[]) if s.get("name")==step]
         if len(matches)!=1 or matches[0].get("status")!="completed" or matches[0].get("conclusion")!="success":
             raise ValueError("Mandatory private build step did not pass")
