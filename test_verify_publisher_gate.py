@@ -12,6 +12,7 @@ class PublisherGate(unittest.TestCase):
         candidate = CANDIDATE
         version = "0.20.0" if stable else "0.20.0-dev1"
         data = {
+            "git/ref/heads/release/v0.20.1-integration": dict(ref="refs/heads/release/v0.20.1-integration",object=dict(type="commit",sha="d"*40)),
             "pulls/99": dict(state="closed" if stable else "open",
                 head=dict(sha=candidate,repo=dict(full_name=REPO),ref="release/v0.20.0-integration"),
                 base=dict(ref="main")),
@@ -39,6 +40,26 @@ class PublisherGate(unittest.TestCase):
 
     def test_development_exact_validated_attempt(self):
         self.assertEqual(self.check(self.fixture())["channel"],"development")
+
+    def test_maintenance_exact_push_and_lease(self):
+        data=self.fixture()
+        data["pulls/99"]["state"]="closed"
+        data["git/ref/heads/release/v0.20.1-integration"]["object"]["sha"]=CANDIDATE
+        data["contents/VERSION?ref="+CANDIDATE]="0.20.1-dev1"
+        for i in ("1","2","3"):
+            data["actions/runs/"+i].update(event="push",head_branch="release/v0.20.1-integration")
+            if i!="3":
+                data["actions/runs/"+i+"/attempts/2/jobs?per_page=100"]["jobs"][0]["steps"].append(dict(name="Release shared Windows Docker job lease",status="completed",conclusion="success"))
+        self.assertEqual(self.check(data)["channel"],"development")
+        wrong=copy.deepcopy(data)
+        wrong["actions/runs/3"]["head_branch"]="other"
+        with self.assertRaises(ValueError):self.check(wrong)
+        wrong=copy.deepcopy(data)
+        wrong["actions/runs/1/attempts/2/jobs?per_page=100"]["jobs"][0]["steps"][-1]["conclusion"]="skipped"
+        with self.assertRaises(ValueError):self.check(wrong)
+        wrong=copy.deepcopy(data)
+        wrong["contents/VERSION?ref="+CANDIDATE]="0.20.1"
+        with self.assertRaises(ValueError):self.check(wrong)
 
     def test_stable_requires_resolved_published_tag(self):
         data=self.fixture(stable=True)

@@ -18,8 +18,8 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from verify_publisher_gate import api, verify_candidate, REPO, SHA, RUN
 from sign_approved import canonical, docker, IMAGE
 
-DEV = re.compile(r"0\.20\.0-dev([1-9][0-9]{0,8})\Z")
-BASE = re.compile(r"0\.20\.0-dev([1-9][0-9]{0,8})\Z")
+DEV = re.compile(r"0\.20\.(0|1)-dev([1-9][0-9]{0,8})\Z")
+BASE = DEV
 FIELDS = {"format","source","version","functional_run","recovery_run",
           "supervisor_run","baseline_commit","baseline_version"}
 DOMAIN = b"kindred-application-development-v1\x00"
@@ -44,7 +44,7 @@ def validate_record(raw, expected):
     if (record["format"]!="kindred-development-application-approval-1"
             or not SHA.fullmatch(record["source"]) or not SHA.fullmatch(record["baseline_commit"])
             or record["source"]==record["baseline_commit"]
-            or not version or not baseline or int(version[1])<=int(baseline[1])
+            or not version or not baseline or tuple(map(int,version.groups()))<=tuple(map(int,baseline.groups()))
             or not all(RUN.fullmatch(record[k]) and int(record[k])>0 for k in ("functional_run","recovery_run","supervisor_run"))
             or len({record[k] for k in ("functional_run","recovery_run","supervisor_run")})!=3):
         raise ValueError("Require newer exact Development candidate and independent gates")
