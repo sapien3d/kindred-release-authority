@@ -104,16 +104,24 @@ def verify_candidate(candidate, functional_run, recovery_run, supervisor_run, ge
     if len({functional_run,recovery_run,supervisor_run}) != 3:
         raise ValueError("Require independent validation workflows")
     pr = get("pulls/99")
+    version = get("contents/VERSION?ref=" + candidate, raw=True).strip()
+    maintenance_ref = get("git/ref/heads/release/v0.20.1-integration") if re.fullmatch(r"0\.20\.1-dev[1-9]\d*",version) else {}
+    maintenance = (maintenance_ref.get("ref") == "refs/heads/release/v0.20.1-integration"
+                   and maintenance_ref.get("object", {}).get("type") == "commit"
+                   and maintenance_ref.get("object", {}).get("sha") == candidate)
     main = get("git/ref/heads/main")
     development = (pr.get("state") == "open" and pr.get("head", {}).get("sha") == candidate
                    and pr["head"].get("repo", {}).get("full_name") == REPO
                    and pr["head"].get("ref") == "release/v0.20.0-integration"
                    and pr.get("base", {}).get("ref") == "main")
     stable = main.get("ref") == "refs/heads/main" and main.get("object", {}).get("sha") == candidate
-    if development == stable:
+    if sum((development, maintenance, stable)) != 1:
         raise ValueError("Require unambiguous current integration or main source")
-    version = get("contents/VERSION?ref=" + candidate, raw=True).strip()
-    if development:
+    if maintenance:
+        if not re.fullmatch(r"0\.20\.1-dev[1-9]\d*",version):
+            raise ValueError("Maintenance development version required")
+        channel, event = "development", "push"
+    elif development:
         if not DEV.fullmatch(version):
             raise ValueError("Development candidate has invalid version")
         channel, event = "development", "pull_request"
@@ -128,7 +136,11 @@ def verify_candidate(candidate, functional_run, recovery_run, supervisor_run, ge
         if run.get("id") != int(run_id) or type(attempt) is not int or attempt < 1:
             raise ValueError("Invalid workflow attempt identity")
         jobs = get("actions/runs/" + run_id + "/attempts/" + str(attempt) + "/jobs?per_page=100")
+        if maintenance and run.get("head_branch") != "release/v0.20.1-integration":
+            raise ValueError("Wrong maintenance workflow branch")
         verify_run(run, jobs, candidate, event, gate)
+        if maintenance and gate[1] in (GATES[0][1], GATES[1][1]):
+            verify_run(run, jobs, candidate, event, (gate[0], gate[1], ("Release shared Windows Docker job lease",)))
     return dict(source=candidate, version=version, channel=channel)
 
 
