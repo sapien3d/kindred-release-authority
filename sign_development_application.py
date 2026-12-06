@@ -17,6 +17,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from verify_publisher_gate import api, verify_candidate, REPO, SHA, RUN
 from sign_approved import canonical, docker, IMAGE
+from private_read_diagnostics import PrivateReadError
 
 DEV = re.compile(r"0\.20\.(0|1)-dev([1-9][0-9]{0,8})\Z")
 BASE = DEV
@@ -117,5 +118,7 @@ def main():
 if __name__=="__main__":
     try:
         main()
+    except PrivateReadError as error:
+        raise SystemExit("Independent application signing refused: "+str(error)) from None
     except Exception as error:
         raise SystemExit("Independent application signing refused: "+type(error).__name__) from None

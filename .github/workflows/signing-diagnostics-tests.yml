@@ -1,0 +1,19 @@
+name: Signing diagnostics focused regression
+on:
+  pull_request:
+    branches: [main]
+    paths: ['private_read_diagnostics.py','test_private_read_diagnostics.py','sign_application_owner_request.py','sign_development_application.py','verify_publisher_gate.py','.github/workflows/signing-diagnostics-tests.yml']
+permissions:
+  contents: read
+jobs:
+  policy:
+    if: github.event.pull_request.head.repo.full_name == 'sapien3d/kindred-release-authority'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+      - run: /usr/bin/python3 -m unittest discover -s . -p 'test_*.py' -v

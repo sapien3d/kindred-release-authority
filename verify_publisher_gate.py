@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 from urllib.parse import quote
+from private_read_diagnostics import checked_read
 
 REPO = "sapien3d/kindred"
 SHA = re.compile(r"[a-f0-9]{40}\Z")
@@ -46,10 +47,10 @@ def api(path, *, raw=False):
     args = ["gh", "api", "repos/" + REPO + "/" + path]
     if raw:
         args += ["-H", "Accept: application/vnd.github.raw+json"]
-    result = subprocess.run(args, check=True, capture_output=True, text=True, timeout=30)
-    if len(result.stdout) > 2_000_000:
+    payload = checked_read(args,stage="publisher-gate",text=True)
+    if len(payload) > 2_000_000:
         raise ValueError("GitHub response exceeds bound")
-    return result.stdout if raw else json.loads(result.stdout)
+    return payload if raw else json.loads(payload)
 
 
 def verify_run(run, jobs, candidate, event, gate):

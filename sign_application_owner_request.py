@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 from sign_development_application import validate_record
+from private_read_diagnostics import checked_read, PrivateReadError
 
 COMMAND = re.compile(r"/kindred-application-sign ([1-9][0-9]{0,19}) ([a-f0-9]{64})\Z")
 PREFIX = "/kindred-application-record "
@@ -31,21 +32,25 @@ def resolve(body, fetch):
     return raw, checksum
 
 def fetch(ident):
-    result = subprocess.run(["gh", "api", "repos/" + REPO + "/issues/comments/" + ident],
-                            capture_output=True, check=True, timeout=30)
-    if len(result.stdout) > 65536:
+    raw = checked_read(["gh", "api", "repos/" + REPO + "/issues/comments/" + ident],stage="owner-record")
+    if len(raw) > 65536:
         raise ValueError("Oversized private record")
-    return json.loads(result.stdout)
+    return json.loads(raw)
 
 def main():
     if os.environ.get("EVENT_NAME") != "issue_comment":
         raise ValueError("Unexpected event")
     raw, checksum = resolve(os.environ["OWNER_REQUEST"], fetch)
     env = dict(os.environ, APPROVED_RECORD=raw, APPROVED_SHA256=checksum)
-    subprocess.run([sys.executable, "sign_development_application.py"], env=env, check=True)
+    # Do not disguise a child signer failure as an owner-record failure.
+    result = subprocess.run([sys.executable, "sign_development_application.py"], env=env)
+    if result.returncode:
+        raise SystemExit("Independent application signer did not complete")
 
 if __name__ == "__main__":
     try:
         main()
+    except PrivateReadError as error:
+        raise SystemExit("Application owner request refused: " + str(error)) from None
     except Exception as error:
         raise SystemExit("Application owner request refused: " + type(error).__name__) from None
