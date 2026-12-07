@@ -32,7 +32,8 @@ class ApplicationAuthorizationTests(unittest.TestCase):
     def test_maintenance_development_advances_baseline(self):
         r=dict(self.record(),version="0.20.1-dev1",baseline_version="0.20.0-dev2")
         self.assertEqual(self.reviewed(r),r)
-        for version in ("0.20.1","0.20.2-dev1","0.20.0-dev2"):
+        self.assertEqual(self.reviewed(dict(r,version="0.20.2-dev1",baseline_version="0.20.1-dev2"))["version"],"0.20.2-dev1")
+        for version in ("0.20.1","0.20.3-dev1","0.20.0-dev2"):
             with self.assertRaises(ValueError):
                 self.reviewed(dict(r,version=version))
         with self.assertRaises(ValueError):

@@ -106,8 +106,10 @@ def verify_candidate(candidate, functional_run, recovery_run, supervisor_run, ge
         raise ValueError("Require independent validation workflows")
     pr = get("pulls/99")
     version = get("contents/VERSION?ref=" + candidate, raw=True).strip()
-    maintenance_ref = get("git/ref/heads/release/v0.20.1-integration") if re.fullmatch(r"0\.20\.1-dev[1-9]\d*",version) else {}
-    maintenance = (maintenance_ref.get("ref") == "refs/heads/release/v0.20.1-integration"
+    series = re.fullmatch(r"0\.20\.(1|2)-dev[1-9]\d*",version)
+    branch = "release/v0.20."+series.group(1)+"-integration" if series else None
+    maintenance_ref = get("git/ref/heads/"+branch) if branch else {}
+    maintenance = (branch is not None and maintenance_ref.get("ref") == "refs/heads/"+branch
                    and maintenance_ref.get("object", {}).get("type") == "commit"
                    and maintenance_ref.get("object", {}).get("sha") == candidate)
     main = get("git/ref/heads/main")
@@ -119,7 +121,7 @@ def verify_candidate(candidate, functional_run, recovery_run, supervisor_run, ge
     if sum((development, maintenance, stable)) != 1:
         raise ValueError("Require unambiguous current integration or main source")
     if maintenance:
-        if not re.fullmatch(r"0\.20\.1-dev[1-9]\d*",version):
+        if not series:
             raise ValueError("Maintenance development version required")
         channel, event = "development", "push"
     elif development:
@@ -137,7 +139,7 @@ def verify_candidate(candidate, functional_run, recovery_run, supervisor_run, ge
         if run.get("id") != int(run_id) or type(attempt) is not int or attempt < 1:
             raise ValueError("Invalid workflow attempt identity")
         jobs = get("actions/runs/" + run_id + "/attempts/" + str(attempt) + "/jobs?per_page=100")
-        if maintenance and run.get("head_branch") != "release/v0.20.1-integration":
+        if maintenance and run.get("head_branch") != branch:
             raise ValueError("Wrong maintenance workflow branch")
         verify_run(run, jobs, candidate, event, gate)
         if maintenance and gate[1] in (GATES[0][1], GATES[1][1]):

@@ -19,7 +19,7 @@ from verify_publisher_gate import api, verify_candidate, REPO, SHA, RUN
 from sign_approved import canonical, docker, IMAGE
 from private_read_diagnostics import PrivateReadError
 
-DEV = re.compile(r"0\.20\.(0|1)-dev([1-9][0-9]{0,8})\Z")
+DEV = re.compile(r"0\.20\.(0|1|2)-dev([1-9][0-9]{0,8})\Z")
 BASE = DEV
 FIELDS = {"format","source","version","functional_run","recovery_run",
           "supervisor_run","baseline_commit","baseline_version"}
