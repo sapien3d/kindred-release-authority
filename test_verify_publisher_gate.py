@@ -61,6 +61,24 @@ class PublisherGate(unittest.TestCase):
         wrong["contents/VERSION?ref="+CANDIDATE]="0.20.1"
         with self.assertRaises(ValueError):self.check(wrong)
 
+    def test_v0202_requires_exact_current_series_and_all_gates(self):
+        data=self.fixture()
+        data["pulls/99"]["state"]="closed"
+        data["contents/VERSION?ref="+CANDIDATE]="0.20.2-dev1"
+        branch="release/v0.20.2-integration"
+        data["git/ref/heads/"+branch]=dict(ref="refs/heads/"+branch,object=dict(type="commit",sha=CANDIDATE))
+        for i in ("1","2","3"):
+            data["actions/runs/"+i].update(event="push",head_branch=branch)
+            if i!="3":
+                data["actions/runs/"+i+"/attempts/2/jobs?per_page=100"]["jobs"][0]["steps"].append(dict(name="Release shared Windows Docker job lease",status="completed",conclusion="success"))
+        self.assertEqual(self.check(data)["version"],"0.20.2-dev1")
+        wrong=copy.deepcopy(data);wrong["git/ref/heads/"+branch]["object"]["sha"]=MAIN
+        with self.assertRaises(ValueError):self.check(wrong)
+        wrong=copy.deepcopy(data);wrong["actions/runs/2"]["head_branch"]="release/v0.20.1-integration"
+        with self.assertRaises(ValueError):self.check(wrong)
+        wrong=copy.deepcopy(data);wrong["contents/VERSION?ref="+CANDIDATE]="0.20.3-dev1"
+        with self.assertRaises(ValueError):self.check(wrong)
+
     def test_stable_requires_resolved_published_tag(self):
         data=self.fixture(stable=True)
         self.assertEqual(self.check(data)["channel"],"stable")
