@@ -1,71 +1,32 @@
-# Independent release authority (GitHub Free design; not activated)
+# Independent release authority
 
-**Do not place a release key or bootstrap token in the private development
-repository.** Its branch protections are not enforced. The private workflow
-builds and publishes unsigned images, never signs. This directory is a
-template only, not a deployed authority.
+This public repository is the separate trust boundary for Kindred release signing and Test-only application authorization. It is operational; it is not merely a template. The installer publisher and the application-only Test signer use different Ed25519 keys and different protected environments.
 
-With explicit owner approval, create a separate PUBLIC repository named
-sapien3d/kindred-release-authority and copy only this directory's reviewed
-files to its root, including the hidden .github directory. Do not copy
-Kindred application files, history, private data, CI logs or credentials.
-Public dispatch inputs and summaries reveal the selected source SHA,
-version, run IDs and immutable registry image IDs/digests. Obtain owner
-consent to this limited metadata disclosure first.
+## Verified state — 2026-12-10
 
-Exclude development automation/apps and collaborators from write/admin
-access to the authority; the account owner retains control. Verify that
-main protection is enforced (PR requirement, block deletion and force push,
-no bypass), and protect the main-only kindred-release-publisher environment
-with a required owner reviewer and no administrator bypass. A sole owner
-can dispatch and separately approve, so this is not two-human approval.
-If these controls are unavailable or the development integration still
-has write access, stop. A public repo alone is not independence.
+- `main` is protected by active repository ruleset `28617257`. The ruleset requires pull requests, blocks deletion and non-fast-forward updates, has no bypass actors, and currently requires zero approving reviews. This is a protected single-owner workflow, not two-person approval.
+- The independent installer release-signing workflow completed successfully in run `47955970492` on 2026-12-08. Its publisher fingerprint is `b7d945f368c222bcf492dc01a8329cde72aecebf0a6e5eabaaefefedae7c5796`.
+- The separate Test-only application authorization workflow completed successfully in run `47955974386` on 2026-12-08. Its application fingerprint is `1e16921f78404aad5ca41310eb7a3db7794cb4d0856c4be23c1dd0802658ea2a`, distinct from the release publisher fingerprint. The run log recorded `DEVELOPMENT_PUBLISH_ENABLED=true`.
+- That application authorization was for frozen Development `0.20.2-dev1` at source `7da3acd0007e1c4dcba1d55fa95c14bd7c346447`, based on `0.20.1-dev2`. Application envelopes have a 12-hour lifetime; this authorization expired on 2026-12-08 and must not be reused.
+- No current Test authorization for a newer candidate, NAS application-key pin/readback, or live Test installation has been verified. Successful publication by this repository does not establish any live NAS condition.
+- The exact reviewer configuration of the two GitHub Environments could not be independently retrieved through the current API integration. Do not infer a second-person approval requirement from a successful job.
+- The historical bootstrap-token deletion/revocation state has not been independently reconciled. Do not rerun provisioning or overwrite an existing key; verify token revocation through owner-controlled settings before any future rotation.
 
-Grant the authority repository Write under Manage Actions access for the
-existing PRIVATE kindred-installer GHCR package. Do not change visibility
-or remove the NAS registry reader. Use a fine-grained read-only source
-token scoped to private Kindred only, Actions/Contents/Pull requests Read
-(and Metadata Read), as environment secret KINDRED_SOURCE_READER. No token
-values in chat, code, inputs or logs. Rotate it before expiry.
+## Separate signing boundaries
 
-One-time provision-key workflow requires a temporary fine-grained token
-scoped ONLY to the authority repository with Environments Read/write and
-Metadata Read. Put it in the authority environment as
-KINDRED_PUBLISHER_BOOTSTRAP_TOKEN, dispatch main with
-CREATE_INDEPENDENT_PUBLISHER_KEY and approve the job. Verify the public
-identity; immediately delete the temporary secret and revoke its token.
-Never export the private key to the NAS or laptop. Existing secret/pin
-prevents re-provisioning. Partial failure requires owner review.
+- `kindred-release-publisher` is the installer/supervisor release-signing environment. Its release key and publisher fingerprint remain separate from application authorization.
+- `kindred-development-application` signs only a bounded Development application authorization for destination `test`. It cannot sign an installer or supervisor image and must never contain the release private key or a provisioning token.
+- The application signer validates the owner-reviewed record, exact current Development source/version, all three independent release gates, and the reviewed baseline source `VERSION`. It revalidates before signing and after building the data-only authorization image. The envelope expires after 12 hours.
+- The NAS must independently verify the application signature, its pinned `application-development.pub`, Test-only policy, exact installed baseline, idle/recovery state, destination, backup and recovery checks. A valid signature is necessary but not sufficient.
 
-For each release, run the private unsigned builder from main against
-the exact successful candidate gates. Review private source, CI and build
-logs and copy the exact unsigned JSON record and checksum from its summary
-into the authority manual dispatch. Independently confirm both immutable
-image identities and approve signing through the protected environment.
-The signer checks exact current source/version, CI and build job results,
-the reviewed record digest, fixed registry scope, AMD64 config IDs,
-digest references and labels. It never checks out or executes private
-application code or either image. Only the detached signed installer
-envelope is published into private GHCR; supervisor signed identity is
-reported for initial operator provisioning. NAS still verifies signatures
-and local operator policy before allowing an application installation.
+## Next Test authorization
 
-Threat model: private repo/build writer cannot obtain the signing key
-or automatically invoke the separately protected environment. GitHub
-CI metadata and OCI labels alone do NOT prove a compromised private
-builder built the reviewed source. Owner review of source and exact
-artifact identities is a required trust decision; for protection
-against a malicious builder, additionally require independent trusted
-rebuild/provenance or separate owner-controlled build infrastructure.
-The GitHub account owner/platform remain trust roots. Do not enable
-automatic signing based solely on mutable private workflows.
-No independent second person is assumed.
+Do not reuse the expired `0.20.2-dev1` record. A newer candidate requires its own exact current source/version, three successful independent gates, current operator-confirmed Test baseline, and a new owner-reviewed private record. Only after the independent signer publishes a fresh Test-only envelope may the operator perform separate read-only NAS admission, verify/pin the application public key and Test policy, and explicitly authorize application-driven Test installation. Production remains a separate explicit decision.
 
-No extra paid subscription or laptop signing software is intended.
-Actual environment enforcement, authority permissions, key creation,
-real GITHUB_TOKEN publishing, private NAS readback and initial supervisor
-pinning are unvalidated until performed by the owner. GitHub usage and
-storage limits still apply. Preserve existing reader and temporary
-publisher PAT until replacement publication/acceptance; revoke temporary
-credentials after the corresponding successful steps.
+## Security model
+
+The private development repository never receives either private signing key. The authority does not check out or execute candidate application code or either image. Immutable registry identities are verified before release signing. Public workflow summaries disclose limited release metadata; never publish private owner-request comment IDs, checksums, source records, tokens, or secret values here.
+
+The repository is public by design. Main protection is enforced through the active ruleset and normal pull requests. The sole owner remains the trust root; the ruleset does not provide a second independent human reviewer. GitHub, the account owner, the protected environments, and the reviewed build record remain explicit trust assumptions.
+
+No NAS mutation, live installation, Production authorization, or new signing is implied by this status document.
