@@ -2,7 +2,7 @@
 
 ## Verified state — 2026-12-10
 
-The separate application-only signing path is provisioned and has completed a successful Test-only authorization publication. The independent authority main revision is `251b06a3b3c267683500efbd45d6e01397035153`; active ruleset `28617257` requires a pull request, blocks deletion/non-fast-forward updates, and has no bypass actors. It requires zero approving reviews, consistent with the single-owner model.
+The separate application-only signing path is provisioned and has completed a successful Test-only authorization publication. Current independent authority `main` revision verified 2026-12-10 is `ace7708071166e9e7a1589d37c43f16cca2bccbb` (post-PR9). Active ruleset `28617257` requires a pull request, blocks deletion/non-fast-forward updates, and has no bypass actors. It requires zero approving reviews, consistent with the single-owner model.
 
 Successful Test-only application authorization run: `47955974386` (2026-12-08). The run used application public fingerprint `1e16921f78404aad5ca41310eb7a3db7794cb4d0856c4be23c1dd0802658ea2a`, distinct from the existing release publisher fingerprint `b7d945f368c222bcf492dc01a8329cde72aecebf0a6e5eabaaefefedae7c5796`. The run log recorded `DEVELOPMENT_PUBLISH_ENABLED=true` and completed the protected application signer successfully.
 
