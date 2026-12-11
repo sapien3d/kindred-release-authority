@@ -2,7 +2,7 @@
 
 ## Verified state — 2026-12-10
 
-The separate application-only signing path is provisioned and has completed a successful Test-only authorization publication. The independent authority main revision is `251b06a3b3c267683500efbd45d6e01397035153`; active ruleset `28617257` requires a pull request, blocks deletion/non-fast-forward updates, and has no bypass actors. It requires zero approving reviews, consistent with the single-owner model.
+The separate application-only signing path is provisioned and has completed a successful Test-only authorization publication. Current independent authority `main` revision verified 2026-12-10 is `ace7708071166e9e7a1589d37c43f16cca2bccbb` (post-PR9). Active ruleset `28617257` requires a pull request, blocks deletion/non-fast-forward updates, and has no bypass actors. It requires zero approving reviews, consistent with the single-owner model.
 
 Successful Test-only application authorization run: `47955974386` (2026-12-08). The run used application public fingerprint `1e16921f78404aad5ca41310eb7a3db7794cb4d0856c4be23c1dd0802658ea2a`, distinct from the existing release publisher fingerprint `b7d945f368c222bcf492dc01a8329cde72aecebf0a6e5eabaaefefedae7c5796`. The run log recorded `DEVELOPMENT_PUBLISH_ENABLED=true` and completed the protected application signer successfully.
 
@@ -32,3 +32,17 @@ The NAS must independently enforce the pinned application public key, Test-only 
 The application key's presence and use are verified by run `47955974386`. The exact one-time key-provisioning workflow run and deletion/revocation of its temporary bootstrap token were not independently retrieved in this reconciliation. Do not rerun the provisioning workflow or overwrite the key. The owner should verify that the temporary bootstrap secret is absent and its token revoked using the authority's settings/audit view before any future rotation.
 
 The environment job completed successfully, but the current API integration did not expose the environment's required-reviewer list. Do not claim a second-person approval or infer the exact reviewer policy from the job result.
+
+## v0.20.2 exact publisher gate contract — verified 2026-12-11
+
+The signer code in `verify_publisher_gate.py` accepts a v0.20.2 Development candidate only when the exact candidate is the current head of `release/v0.20.2-integration` (maintenance/push path). An unmerged feature-branch PR head is not signer-eligible.
+
+The owner-reviewed record must contain three distinct run IDs, all completed successfully for the same repository and exact candidate commit with `event=push`:
+
+1. Functional: `.github/workflows/v018-functional-acceptance.yml`, job `Backend, Edge and Chromium in disposable Docker containers`, with the exact-commit, full isolated regression, browser/syntax and independent-gate enforcement steps.
+2. Recovery: `.github/workflows/v018-two-sided-recovery-contract.yml`, job `recovery-gates`, including pinned historical archive restore, installer/supervisor image checks and real recovery transaction steps.
+3. Supervisor: `.github/workflows/nas-supervisor-focused.yml`; the same run ID must contain both successful `focused` and `signed-handoff` jobs.
+
+The focused `dev2-real-recovery-qualification.yml` workflow on a feature PR is useful supplemental evidence but is not a substitute for these independent publisher gates. The current PR227 feature head is not eligible until normal integration to `release/v0.20.2-integration` and exact push-triggered gate runs. The functional and recovery workflows use the existing bounded Windows Docker runner; supervisor qualification uses the existing hosted Linux runner. No new runner or live NAS operation is implied.
+
+The application signer creates a source/run/attempt-specific immutable authorization-envelope image tag and updates only the Development authorization alias. The Test installer fetches the exact commit archive and verifies the archive's `VERSION`; it does not rely on moving a frozen application artifact tag. This preserves the frozen signed Dev1 source and artifacts. The previous application authorization remains expired; no new private record, signing or NAS admission is established by this documentation.
