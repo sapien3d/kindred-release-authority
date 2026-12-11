@@ -19,3 +19,15 @@ Only if the owner explicitly authorizes key rotation, use a short-lived fine-gra
 ## NAS activation remains separate
 
 Before any Test installation, the operator must independently pin the raw 32-byte application public key in the supervisor's `application-development.pub`, verify the existing Test-only policy, read the actual installed version/commit and queue/recovery state, and qualify the exact baseline, backup and rollback conditions. A successful authority workflow or signature is not proof of those live NAS conditions. Production/Stable remain outside this path and require a separate explicit owner decision.
+
+## v0.20.2 exact candidate and gate contract — verified 2026-12-11
+
+For v0.20.2, the signer accepts only the exact current head of `release/v0.20.2-integration` through the maintenance/push path. A feature-branch PR head is not eligible. The owner record must identify three distinct successful exact-commit push runs:
+
+- Functional: `.github/workflows/v018-functional-acceptance.yml`, job `Backend, Edge and Chromium in disposable Docker containers`.
+- Recovery: `.github/workflows/v018-two-sided-recovery-contract.yml`, job `recovery-gates`.
+- Supervisor: `.github/workflows/nas-supervisor-focused.yml`, with both `focused` and `signed-handoff` jobs successful in the same run.
+
+The current feature-PR `dev2-real-recovery-qualification.yml` result is supplemental evidence only. Do not substitute it for the independent publisher gates or replay the expired envelope. After exact branch integration and all three gate runs, the existing independent signer may run once using a fresh owner-reviewed private record; read-only NAS admission and explicit Test installation approval remain separate.
+
+The application signer publishes an immutable authorization envelope keyed by exact source SHA/run/attempt plus a moving Development alias. The installer fetches the exact source archive by commit and checks `VERSION`; this does not overwrite the frozen signed Dev1 artifact. No application image publication, NAS mutation or installation is performed by this document.
