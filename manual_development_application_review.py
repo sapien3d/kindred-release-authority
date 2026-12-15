@@ -54,8 +54,8 @@ def publication(record, *, get=api, now=None):
         raise ValueError("Baseline VERSION differs")
     release = get("releases/tags/" + quote(tag, safe=""))
     if (release.get("tag_name") != tag or release.get("draft") is not False
-            or release.get("prerelease") is not True):
-        raise ValueError("Require published Development prerelease")
+            or release.get("prerelease") is not True or release.get("immutable") is not True):
+        raise ValueError("Require immutable published Development prerelease")
     ref = get("git/ref/tags/" + quote(tag, safe=""))
     if ref.get("ref") != "refs/tags/" + tag:
         raise ValueError("Unexpected tag")
