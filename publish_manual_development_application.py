@@ -80,20 +80,9 @@ def publish_data(value, suffixes, recheck, env):
             docker("tag",tag,alias)
             docker("push",alias)
 
-def main():
-    e=os.environ
-    if (e.get("GITHUB_REPOSITORY")!="sapien3d/kindred-release-authority"
-            or e.get("GITHUB_REF")!="refs/heads/main" or e.get("RUNNER_ENVIRONMENT")!="github-hosted"
-            or e.get("EVENT_NAME")!="issue_comment" or e.get("MANUAL_TEST_PUBLISH_ENABLED")!="true"):
-        raise ValueError("Protected manual Test publishing disabled")
-    values=records(e["OWNER_REQUEST"])
-    now=datetime.now(timezone.utc)
-    docs=documents(values,now)
-    def recheck():
-        if canonical(documents(values,now))!=canonical(docs):
-            raise ValueError("Reviewed publication identity changed")
-        if (datetime.now(timezone.utc)-now).total_seconds()>900:
-            raise ValueError("Publication review expired")
+def publish_authorizations(docs,recheck,e):
+    # The caller binds the exact authorized source, scope, validity and event.
+    # No key or write token reaches candidate code.
     key=Ed25519PrivateKey.from_private_bytes(base64.b64decode(e["APPLICATION_KEY"],validate=True))
     public=key.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw)
     pin=hashlib.sha256(public).hexdigest()
@@ -113,6 +102,22 @@ def main():
                      ["authorization-application-development-catalogue"],recheck,e)
     finally:
         docker("logout","ghcr.io")
+
+def main():
+    e=os.environ
+    if (e.get("GITHUB_REPOSITORY")!="sapien3d/kindred-release-authority"
+            or e.get("GITHUB_REF")!="refs/heads/main" or e.get("RUNNER_ENVIRONMENT")!="github-hosted"
+            or e.get("EVENT_NAME")!="issue_comment" or e.get("MANUAL_TEST_PUBLISH_ENABLED")!="true"):
+        raise ValueError("Protected manual Test publishing disabled")
+    values=records(e["OWNER_REQUEST"])
+    now=datetime.now(timezone.utc)
+    docs=documents(values,now)
+    def recheck():
+        if canonical(documents(values,now))!=canonical(docs):
+            raise ValueError("Reviewed publication identity changed")
+        if (datetime.now(timezone.utc)-now).total_seconds()>900:
+            raise ValueError("Publication review expired")
+    publish_authorizations(docs,recheck,e)
 
 if __name__=="__main__":
     try:
