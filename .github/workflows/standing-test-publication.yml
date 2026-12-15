@@ -1,0 +1,36 @@
+name: Standing Test-only Development publication
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */8 * * *'
+permissions: {}
+concurrency:
+  group: independent-kindred-authority
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'sapien3d/kindred-release-authority' && github.ref == 'refs/heads/main' && vars.KINDRED_STANDING_TEST_PUBLISH_ENABLED == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.actor == 'sapien3d'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: kindred-development-application
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Renew or publish exact approved Test application candidates
+        env:
+          GH_TOKEN: ${{ secrets.KINDRED_SOURCE_READER }}
+          SOURCE_RELEASE_WRITER: ${{ secrets.KINDRED_TEST_RELEASE_WRITER }}
+          REGISTRY_TOKEN: ${{ github.token }}
+          APPLICATION_KEY: ${{ secrets.KINDRED_APPLICATION_DEVELOPMENT_KEY_B64 }}
+          APPLICATION_PUBLIC_FINGERPRINT: ${{ vars.KINDRED_APPLICATION_DEVELOPMENT_PUBLIC_SHA256 }}
+          RELEASE_PUBLIC_FINGERPRINT: ${{ vars.KINDRED_RELEASE_PUBLIC_SHA256 }}
+          STANDING_TEST_PUBLISH_ENABLED: ${{ vars.KINDRED_STANDING_TEST_PUBLISH_ENABLED }}
+          STANDING_RECORD_ID: ${{ vars.KINDRED_STANDING_TEST_RECORD_ID }}
+          STANDING_RECORD_SHA256: ${{ vars.KINDRED_STANDING_TEST_RECORD_SHA256 }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: /usr/bin/python3 run_standing_test_publication.py
