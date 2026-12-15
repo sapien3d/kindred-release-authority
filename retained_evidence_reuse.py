@@ -2,7 +2,8 @@
 import hashlib
 import json
 from retained_admission_review import require, BLOCKED, check_run, review_retained
-from verify_publisher_gate import api, GATES, verify_run
+from verify_publisher_gate import api, GATES, verify_run, SHA
+from retained_admission_review import HEX64
 
 PATH = "review-evidence/dev5-exact-evidence-reuse.json"
 BLOB = "97b8bf9cde32856f89cff8c46ef0acf9c2e0156c"
@@ -37,11 +38,14 @@ def verify_reuse(p,get):
             "full_candidate_gate_satisfied":False,
             "outstanding":p["required_new_scopes"],"authorization":dict(BLOCKED)}
 
-def review(policy_commit,policy_sha256,reuse_commit,get=api):
+def review(policy_commit,policy_sha256,reuse_commit,reuse_sha256,get=api):
+    require(isinstance(reuse_commit,str) and SHA.fullmatch(reuse_commit))
+    require(isinstance(reuse_sha256,str) and HEX64.fullmatch(reuse_sha256))
     prior=review_retained(policy_commit,policy_sha256,get)
     raw=get("contents/"+PATH+"?ref="+reuse_commit,raw=True)
     require(isinstance(raw,str) and 0<len(raw)<=32768)
     data=raw.encode("utf-8")
+    require(hashlib.sha256(data).hexdigest()==reuse_sha256)
     require(hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()==BLOB)
     p=json.loads(raw)
     require(p["prior_policy_commit"]==policy_commit and prior["authorization"]==BLOCKED)
