@@ -126,12 +126,14 @@ def check_evidence(p, get):
 def existing_gate_status(p, get):
     branch = "release/v0.20.2-integration"
     ref = get("git/ref/heads/" + branch)
-    eligible = ref.get("ref") == "refs/heads/" + branch and ref.get("object",{}).get("sha") == p["source"]
+    eligible = (ref.get("ref") == "refs/heads/" + branch
+                and ref.get("object",{}).get("type") == "commit"
+                and ref.get("object",{}).get("sha") == p["source"])
     listing = get("actions/runs?head_sha=" + p["source"] + "&per_page=100")
     require(listing["total_count"] == len(listing["workflow_runs"]))
     results = []
     for path, job_name, steps in GATES:
-        passed = False
+        passed = set()
         for run in listing["workflow_runs"]:
             if (run.get("head_branch") != branch or run.get("path","").split("@")[0] != path
                     or run.get("conclusion") != "success"):
@@ -145,11 +147,13 @@ def existing_gate_status(p, get):
                 verify_run(run,jobs,p["source"],"push",(path,job_name,required))
             except ValueError:
                 continue
-            passed = True
-            break
+            passed.add(run["id"])
         results.append(passed)
-    return {"source_eligible":eligible,"functional":results[0],"recovery":results[1],
-            "supervisor":results[2],"signed_handoff":results[3]}
+    joint = results[2] & results[3]
+    distinct = any(len({a,b,c}) == 3 for a in results[0] for b in results[1] for c in joint)
+    return {"source_eligible":eligible,"functional":bool(results[0]),"recovery":bool(results[1]),
+            "supervisor":bool(results[2]),"signed_handoff":bool(results[3]),
+            "same_supervisor_run":bool(joint),"original_gate_set_complete":eligible and distinct}
 
 
 def review_retained(policy_commit, approved_sha256, get=api):
