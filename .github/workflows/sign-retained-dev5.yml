@@ -1,0 +1,75 @@
+name: Exact retained Dev5 Test-only signing authority
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Preparation is read-only. Signing and private handoff require separate explicit approvals.
+        type: choice
+        options:
+          - prepare
+          - sign_and_private_handoff
+        default: prepare
+        required: true
+      signing_confirmation:
+        description: Exact separately authorized signing confirmation (blank for preparation)
+        type: string
+        required: false
+      handoff_confirmation:
+        description: Separate private signed-envelope GHCR handoff approval (blank for preparation)
+        type: string
+        required: false
+      spend_confirmation:
+        description: Owner-confirmed no additional billable cost (blank for preparation)
+        type: string
+        required: false
+      available_bytes:
+        description: Owner-verified remaining included Packages storage (blank for preparation)
+        type: string
+        required: false
+permissions: {}
+concurrency:
+  group: independent-kindred-authority
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.repository == 'sapien3d/kindred-release-authority' && github.ref == 'refs/heads/main' && github.actor == 'sapien3d' && github.triggering_actor == 'sapien3d' && inputs.operation == 'prepare'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: kindred-release-publisher
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Prepare exact retained signing authorization without keys or registry access
+        env:
+          GH_TOKEN: ${{ secrets.KINDRED_SOURCE_READER }}
+          OPERATION: prepare
+        run: /usr/bin/python3 -B retained_dev5_activation.py
+  sign-exact-retained:
+    if: github.repository == 'sapien3d/kindred-release-authority' && github.ref == 'refs/heads/main' && github.actor == 'sapien3d' && github.triggering_actor == 'sapien3d' && inputs.operation == 'sign_and_private_handoff' && inputs.signing_confirmation == 'SIGN EXACT RETAINED DEV5 TEST ONLY 9cc540340bf5f6020fc4e29a33d4822d24c62fcce9195f556b9d568c05f25842' && inputs.handoff_confirmation == 'DELIVER SIGNED ENVELOPES TO EXISTING PRIVATE GHCR ONLY' && inputs.spend_confirmation == 'NO ADDITIONAL BILLABLE COST'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: kindred-release-publisher
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Separately authorized exact signing and private envelope handoff
+        env:
+          GH_TOKEN: ${{ secrets.KINDRED_SOURCE_READER }}
+          REGISTRY_TOKEN: ${{ github.token }}
+          RELEASE_KEY: ${{ secrets.KINDRED_RELEASE_KEY_B64 }}
+          PUBLIC_FINGERPRINT: ${{ vars.KINDRED_RELEASE_PUBLIC_SHA256 }}
+          OPERATION: ${{ inputs.operation }}
+          SIGN_CONFIRMATION: ${{ inputs.signing_confirmation }}
+          HANDOFF_CONFIRMATION: ${{ inputs.handoff_confirmation }}
+          SPEND_CONFIRMATION: ${{ inputs.spend_confirmation }}
+          AVAILABLE_BYTES: ${{ inputs.available_bytes }}
+        run: /usr/bin/python3 -B retained_dev5_activation.py
