@@ -1,0 +1,37 @@
+name: Exact retained Dev5 policy evidence review (no signing)
+on:
+  workflow_dispatch:
+    inputs:
+      decision_commit:
+        description: Opaque approved exact retained policy commit
+        required: true
+      edge_run:
+        description: Numeric successful Edge-only qualification run
+        required: true
+      edge_attempt:
+        description: Exact Edge qualification attempt (1)
+        required: true
+        default: '1'
+permissions:
+  contents: read
+concurrency:
+  group: independent-kindred-authority
+  cancel-in-progress: false
+jobs:
+  policy:
+    if: github.repository == 'sapien3d/kindred-release-authority' && github.ref == 'refs/heads/main' && github.actor == 'sapien3d'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: kindred-release-publisher
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Verify the exact owner trust decision and remaining Edge evidence
+        env:
+          GH_TOKEN: ${{ secrets.KINDRED_SOURCE_READER }}
+          DECISION_COMMIT: ${{ inputs.decision_commit }}
+          EDGE_RUN: ${{ inputs.edge_run }}
+          EDGE_ATTEMPT: ${{ inputs.edge_attempt }}
+        run: /usr/bin/python3 -B retained_exact_policy.py
