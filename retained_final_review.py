@@ -15,7 +15,7 @@ from verify_publisher_gate import api, SHA, REPO
 POLICY_SHA256 = "c838cbfe5cfd88a75c169cfed1aae391e3dd18361a023ec88de3f382c410c44e"
 REUSE_SHA256 = "b4caa17bdfaeb2876ee70709d11ca765efe6459f18223a2c159cef674b71e617"
 ROLLBACK_SHA256 = "26b97d721d45fd9048e0439a2fae24b061601736bd4ea9f736fce226ae674350"
-WORKFLOW_BLOB = "0fbc2c7f250c5b398ac9c66fa0062bd0d8583e58"
+WORKFLOW_BLOB = "8cbf9ed8546d2922220eb7a625563d5b9de19516"
 PATH = ".github/workflows/dev5-local-pair-review.yml"
 LOCAL = ("retained-supervisor", (
     "Checkout frozen source",
@@ -23,6 +23,7 @@ LOCAL = ("retained-supervisor", (
     "Acquire shared Windows Docker job lease",
     "Verify actual retained Supervisor imports without socket",
     "Run only changed Supervisor boundary regressions on laptop",
+    "Verify actual retained Supervisor pair Compose rollback",
     "Release lease only when engine is idle"))
 HOSTED = ("signed-maintenance", (
     "Checkout exact frozen Dev5 runtime and fixture",
