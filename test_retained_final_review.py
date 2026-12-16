@@ -43,6 +43,10 @@ class FinalReviewTests(unittest.TestCase):
     def test_skipped_required_step(self):
         self.docs["actions/runs/123/attempts/1/jobs?per_page=100"]["jobs"][1]["steps"][1]["conclusion"]="skipped"
         with self.assertRaises(ValueError): verify_fixture_run(RUN,1,1,self.get)
+    def test_missing_retained_supervisor_rollback(self):
+        job=self.docs["actions/runs/123/attempts/1/jobs?per_page=100"]["jobs"][0]
+        job["steps"]=[s for s in job["steps"] if s["name"]!="Verify actual retained Supervisor pair Compose rollback"]
+        with self.assertRaises(ValueError): verify_fixture_run(RUN,1,1,self.get)
     def test_wrong_actor(self):
         self.docs["actions/runs/123/attempts/1"]["actor"]["login"]="other"
         with self.assertRaises(ValueError): verify_fixture_run(RUN,1,1,self.get)
