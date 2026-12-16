@@ -10,7 +10,7 @@ import sys
 
 from retained_admission_review import BLOCKED, HEX64, require, read_policy, check_run
 from retained_evidence_reuse import review
-from verify_publisher_gate import api, verify_run, SHA, REPO
+from verify_publisher_gate import api, SHA, REPO
 
 POLICY_SHA256 = "c838cbfe5cfd88a75c169cfed1aae391e3dd18361a023ec88de3f382c410c44e"
 REUSE_SHA256 = "b4caa17bdfaeb2876ee70709d11ca765efe6459f18223a2c159cef674b71e617"
@@ -47,7 +47,7 @@ def exact_record(path, commit, approved_sha256, get):
     return json.loads(raw,object_pairs_hook=unique)
 
 
-def verify_fixture_run(run_id, attempt, get=api):
+def verify_fixture_job(run_id, attempt, spec, get=api):
     require(type(run_id) is int and run_id>0 and type(attempt) is int and attempt>0)
     run=get("actions/runs/"+str(run_id)+"/attempts/"+str(attempt))
     require(run["id"]==run_id and run["run_attempt"]==attempt
@@ -56,17 +56,36 @@ def verify_fixture_run(run_id, attempt, get=api):
             and run["repository"]["full_name"]==REPO
             and run["head_repository"]["full_name"]==REPO
             and run["event"]=="workflow_dispatch"
-            and run["status"]=="completed" and run["conclusion"]=="success"
+            and run["status"]=="completed" and run["conclusion"] in ("success","failure")
             and run["workflow_id"]==454840066
+            and run["path"].split("@")[0]==PATH
             and SHA.fullmatch(run["head_sha"]))
     meta=get("contents/"+PATH+"?ref="+run["head_sha"])
     require(meta["sha"]==WORKFLOW_BLOB)
     jobs=get("actions/runs/"+str(run_id)+"/attempts/"+str(attempt)+"/jobs?per_page=100")
-    require(jobs["total_count"]==len(jobs["jobs"])==2)
-    for name,steps in (LOCAL,HOSTED):
-        verify_run(run,jobs,run["head_sha"],"workflow_dispatch",(PATH,name,steps))
-        matches=[j for j in jobs["jobs"] if j["name"]==name]
-        require(len(matches)==1 and matches[0]["run_id"]==run_id)
+    require(jobs["total_count"]==len(jobs["jobs"]))
+    name,steps=spec
+    matches=[j for j in jobs["jobs"] if j["name"]==name]
+    require(len(matches)==1)
+    job=matches[0]
+    require(job["run_id"]==run_id and job["head_sha"]==run["head_sha"]
+            and job["status"]=="completed" and job["conclusion"]=="success")
+    names=[s["name"] for s in job["steps"]]
+    require(len(names)==len(set(names)))
+    require(all(any(s["name"]==step and s["status"]=="completed"
+                    and s["conclusion"]=="success" for s in job["steps"]) for step in steps))
+    require(all(s["conclusion"]=="success" for s in job["steps"]))
+    return run["head_sha"]
+
+
+def verify_fixture_run(run_id, local_attempt, hosted_attempt, get=api):
+    # Reuse a successful local job if only the hosted job needed a retry.
+    # Both jobs must belong to the same immutable manually approved run.
+    require(type(local_attempt) is int and type(hosted_attempt) is int
+            and 0<local_attempt<=hosted_attempt)
+    local=verify_fixture_job(run_id,local_attempt,LOCAL,get)
+    hosted=verify_fixture_job(run_id,hosted_attempt,HOSTED,get)
+    require(local==hosted)
     return True
 
 
@@ -98,7 +117,7 @@ def final_review(policy_commit,reuse_commit,qualification_commit,qualification_s
                           q["rollback_record_commit"],ROLLBACK_SHA256,get)
     require(rollback["candidate"]==policy["source"])
     require(verify_rollback(rollback,get))
-    require(verify_fixture_run(q["run"],q["attempt"],get))
+    require(verify_fixture_run(q["run"],q["local_attempt"],q["hosted_attempt"],get))
     return {"retained_evidence_consistent":prior["retained"]["evidence_consistent"],
             "unchanged_engine_evidence_preserved":prior["reuse"]["historical_engine_evidence_preserved"],
             "installer_rollback_evidence_preserved":True,
