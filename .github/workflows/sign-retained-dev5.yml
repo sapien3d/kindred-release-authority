@@ -22,6 +22,10 @@ on:
         description: Owner-confirmed no additional billable cost (blank for preparation)
         type: string
         required: false
+      diagnostic_run:
+        description: Successful corrected read-only diagnosis run ID (blank for preparation)
+        type: string
+        required: false
       available_bytes:
         description: Owner-verified remaining included Packages storage (blank for preparation)
         type: string
@@ -49,7 +53,7 @@ jobs:
           OPERATION: prepare
         run: /usr/bin/python3 -B retained_dev5_activation.py
   sign-exact-retained:
-    if: github.repository == 'sapien3d/kindred-release-authority' && github.ref == 'refs/heads/main' && github.actor == 'sapien3d' && github.triggering_actor == 'sapien3d' && inputs.operation == 'sign_and_private_handoff' && inputs.signing_confirmation == 'SIGN EXACT RETAINED DEV5 TEST ONLY 9cc540340bf5f6020fc4e29a33d4822d24c62fcce9195f556b9d568c05f25842' && inputs.handoff_confirmation == 'DELIVER SIGNED ENVELOPES TO EXISTING PRIVATE GHCR ONLY' && inputs.spend_confirmation == 'NO ADDITIONAL BILLABLE COST'
+    if: github.repository == 'sapien3d/kindred-release-authority' && github.ref == 'refs/heads/main' && github.actor == 'sapien3d' && github.triggering_actor == 'sapien3d' && inputs.operation == 'sign_and_private_handoff' && inputs.signing_confirmation == 'SIGN EXACT RETAINED DEV5 TEST ONLY 9cc540340bf5f6020fc4e29a33d4822d24c62fcce9195f556b9d568c05f25842' && inputs.handoff_confirmation == 'DELIVER SIGNED ENVELOPES TO EXISTING PRIVATE GHCR ONLY' && inputs.spend_confirmation == 'NO ADDITIONAL BILLABLE COST' && inputs.diagnostic_run != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: kindred-release-publisher
@@ -72,4 +76,5 @@ jobs:
           HANDOFF_CONFIRMATION: ${{ inputs.handoff_confirmation }}
           SPEND_CONFIRMATION: ${{ inputs.spend_confirmation }}
           AVAILABLE_BYTES: ${{ inputs.available_bytes }}
+          DIAGNOSTIC_RUN: ${{ inputs.diagnostic_run }}
         run: /usr/bin/python3 -B retained_dev5_activation.py

@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 
 from retained_dev5_signing import (
     AUTHORITY_REPO, ORIGINAL, REVIEW_PATH, REVIEW_STEP, blob, canonical,
-    record_digest, sign_exact_retained,
+    record_digest, sign_exact_retained, prepare as prepare_record,
 )
 from retained_admission_review import BLOCKED, require
 from retained_exact_policy import authority_api, require_run
@@ -47,6 +47,23 @@ OCI_MANIFEST = "application/vnd.oci.image.manifest.v1+json"
 OCI_CONFIG = "application/vnd.oci.image.config.v1+json"
 OCI_LAYER = "application/vnd.oci.image.layer.v1.tar+gzip"
 REPO_API = "https://api.github.com/users/sapien3d/packages/container/kindred-installer"
+FAILED_RUN = 49887963469
+FAILED_TAG = "dev5-retained-signed-envelopes-" + INPUT_DIGEST[:12] + "-" + str(FAILED_RUN)
+DIAG_PATH = ".github/workflows/diagnose-retained-dev5-signing.yml"
+DIAG_STEP = "Diagnose exact private registry and signer prerequisites without signing"
+PHASE = "startup"
+
+
+def phase(name):
+    global PHASE
+    PHASE = name
+    print("DEV5_PHASE=" + name, flush=True)
+
+
+class RegistryRefusal(ValueError):
+    def __init__(self, status):
+        super().__init__("Fixed registry operation refused")
+        self.status = status
 
 
 def verify_preparation(get=api, get_authority=authority_api):
@@ -144,7 +161,7 @@ def request(url, method="GET", headers=None, data=None, allowed=(200,)):
         response = error
     if response.status not in allowed:
         response.close()
-        raise ValueError("Fixed registry operation refused")
+        raise RegistryRefusal(response.status)
     return response
 
 
@@ -165,11 +182,14 @@ def upload_url(location, sha):
 class PrivateHandoff:
     def __init__(self, token, tag):
         self.token, self.tag = token, tag
+        phase("private_package_identity")
         self.private()
+        phase("registry_token_exchange")
         basic = base64.b64encode(("sapien3d:" + token).encode()).decode()
         query = urllib.parse.urlencode({"service": "ghcr.io", "scope": "repository:" + PACKAGE + ":pull,push"})
         with request(REGISTRY + "/token?" + query, headers={"Authorization": "Basic " + basic}) as r:
             self.headers = {"Authorization": "Bearer " + json.loads(r.read(MAX_BYTES))["token"]}
+        phase("retention_tag_absence")
         self.absent()
 
     def private(self):
@@ -187,9 +207,38 @@ class PrivateHandoff:
                      allowed=(200, 404)) as r:
             require(r.status == 404)
 
+    def read_blob(self, sha, limit=MAX_BYTES):
+        # Same bounded read-only redirect policy as the successful retained
+        # unsigned delivery. Do not follow redirects on writes and never
+        # forward the registry bearer token to CDN/blob storage.
+        require(re.fullmatch(r"sha256:[a-f0-9]{64}", sha)
+                and type(limit) is int and 0 < limit <= MAX_BYTES)
+        url, headers = REG + "/blobs/" + sha, self.headers
+        for _ in range(4):
+            with request(url, headers=headers, allowed=(200,301,302,303,307,308)) as r:
+                if r.status == 200:
+                    data = r.read(limit + 1)
+                    require(len(data) <= limit and digest(data) == sha)
+                    return data
+                location = r.headers.get("Location")
+                require(bool(location))
+                url = urllib.parse.urljoin(url, location)
+                p = urllib.parse.urlsplit(url)
+                host = p.hostname or ""
+                require(p.scheme == "https" and p.port in (None,443)
+                        and not p.username and not p.password and not p.fragment
+                        and (host == "ghcr.io" or host == "pkg-containers.githubusercontent.com"
+                             or host.endswith(".blob.core.windows.net")))
+                headers = self.headers if p.netloc == "ghcr.io" else {}
+        raise ValueError("Registry blob redirect limit")
+
     def verify_bytes(self, path, data, extra=None):
-        with request(REG + path, headers={**self.headers, **(extra or {})}) as r:
-            require(r.read(len(data)+1) == data)
+        if path.startswith("/blobs/"):
+            require(path == "/blobs/" + digest(data) and bool(data))
+            require(self.read_blob(digest(data), len(data)) == data)
+        else:
+            with request(REG + path, headers={**self.headers, **(extra or {})}) as r:
+                require(r.read(len(data)+1) == data)
 
     def put_blob(self, data):
         sha = digest(data)
@@ -212,19 +261,60 @@ class PrivateHandoff:
         require(sum(map(len, (config, layer, manifest))) <= capacity)
         self.private()
         self.absent()
+        phase("envelope_config_blob_upload_and_readback")
         self.put_blob(config)
+        phase("envelope_layer_blob_upload_and_readback")
         self.put_blob(layer)
         self.private()
         self.absent()
+        phase("private_retention_manifest_upload")
         # One unique run-scoped retention tag; never an auto-selection tag.
         with request(REG + "/manifests/" + self.tag, "PUT",
                      {**self.headers, "Content-Type": OCI_MANIFEST,
                       "Content-Length": str(len(manifest))}, manifest, (201,)) as r:
             require(r.headers.get("Docker-Content-Digest") in (None, digest(manifest)))
+        phase("private_manifest_tag_and_digest_readback")
         for ref in (self.tag, digest(manifest)):
             self.verify_bytes("/manifests/" + ref, manifest, {"Accept": OCI_MANIFEST})
         self.private()
         return digest(manifest)
+
+
+def diagnose(e):
+    require("RELEASE_KEY" not in e and e.get("GITHUB_REPOSITORY") == AUTHORITY_REPO
+            and e.get("GITHUB_REF") == "refs/heads/main"
+            and e.get("GITHUB_ACTOR") == e.get("GITHUB_TRIGGERING_ACTOR") == "sapien3d"
+            and e.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+            and e.get("GITHUB_RUN_ATTEMPT") == "1"
+            and e.get("GITHUB_WORKFLOW_REF") == AUTHORITY_REPO + "/" + DIAG_PATH + "@refs/heads/main")
+    phase("protected_preparation_evidence")
+    verify_preparation()
+    phase("exact_signer_input_prerequisites")
+    record = prepare_record()
+    require(record_digest(record) == INPUT_DIGEST)
+    # Only GET requests are made. Auth matches the signing job; the
+    # diagnostic has no signing credential and cannot enter the write path.
+    handoff = PrivateHandoff(e["REGISTRY_TOKEN"], FAILED_TAG)
+    phase("existing_exact_config_readback")
+    config = handoff.read_blob(record["installer_id"])
+    cfg = json.loads(config)
+    require(cfg["architecture"] == "amd64" and cfg["os"] == "linux")
+    phase("diagnosis_complete")
+    return {"read_only_diagnosis_pass": True, "failed_attempt_run": FAILED_RUN,
+            "failed_attempt_tag_absent": True, "private_package_and_registry_token_verified": True,
+            "existing_exact_config_readback_verified": True, "signing_input_prerequisites_verified": True,
+            "record_sha256": INPUT_DIGEST, "signing_key_accessed": False, "signature_generated": False,
+            "registry_write": False, "nas_transition": False}
+
+
+def require_diagnostic(e, get_authority=authority_api):
+    run_id = e.get("DIAGNOSTIC_RUN", "")
+    require(re.fullmatch(r"[1-9][0-9]{0,19}", run_id))
+    workflow = get_authority("actions/workflows/diagnose-retained-dev5-signing.yml")
+    head, _ = require_run(get_authority, AUTHORITY_REPO, int(run_id), 1, workflow["id"],
+                          "main", DIAG_PATH, blob(DIAG_PATH), "diagnose", (DIAG_STEP,))
+    require(get_authority("contents/retained_dev5_activation.py?ref=" + head)["sha"]
+            == blob("retained_dev5_activation.py"))
 
 
 def main():
@@ -234,26 +324,41 @@ def main():
             require("RELEASE_KEY" not in e and "REGISTRY_TOKEN" not in e)
             print(json.dumps(verify_preparation(), sort_keys=True))
             return 0
+        if e.get("OPERATION") == "diagnose_readonly":
+            print(json.dumps(diagnose(e), sort_keys=True))
+            return 0
+        phase("owner_dispatch_inputs")
         capacity = authorized_inputs(e)
+        phase("successful_corrected_diagnosis_required")
+        require_diagnostic(e)
+        phase("protected_preparation_evidence")
         verify_preparation()
         # Sign only after separately authorized private destination is verified.
         handoff = PrivateHandoff(e["REGISTRY_TOKEN"], "dev5-retained-signed-envelopes-" +
                                  INPUT_DIGEST[:12] + "-" + e["GITHUB_RUN_ID"])
+        phase("protected_key_load")
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
         key = Ed25519PrivateKey.from_private_bytes(base64.b64decode(e["RELEASE_KEY"], validate=True))
         approval = {"format": "kindred-dev5-exact-retained-signing-approval-1", "destination": "test",
                     "record_sha256": INPUT_DIGEST, "review_run": REVIEW_RUN, "review_attempt": 1,
                     "release_signing": True, "registry_publication": False, "nas_transition": False}
+        phase("exact_signing_authority")
         signed = sign_exact_retained(approval, key, e["PUBLIC_FINGERPRINT"], datetime.now(timezone.utc))
+        phase("both_signatures_generated_and_verified")
         artifact = handoff.deliver(signed, capacity)
+        phase("private_handoff_complete")
         print(json.dumps({"exact_retained_signing": True, "destination": "test",
                           "private_envelope_handoff_verified": True, "envelope_artifact_digest": artifact,
                           "release_catalogue_publication": False, "nas_transition": False,
                           "supervisor_requires_separate_host_plan_approval": True}, sort_keys=True))
         return 0
-    except Exception:
-        # Never disclose tokens, signed documents or private API responses.
-        print("Exact retained signing preparation or separately authorized handoff refused.", file=sys.stderr)
+    except Exception as error:
+        # Fixed stage and numeric HTTP status only; no response body, token,
+        # signed document or private metadata may reach public logs.
+        refusal = {"phase": PHASE, "refused": True}
+        if isinstance(error, RegistryRefusal):
+            refusal["http_status"] = error.status
+        print(json.dumps(refusal, sort_keys=True), file=sys.stderr)
         return 1
 
 
