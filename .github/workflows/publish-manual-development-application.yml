@@ -1,0 +1,33 @@
+name: Independent manual Test application publication
+on:
+  issue_comment:
+    types: [created]
+permissions: {}
+concurrency:
+  group: independent-kindred-authority
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'sapien3d/kindred-release-authority' && github.ref == 'refs/heads/main' && github.event.issue.number == 2 && github.event.issue.pull_request && github.event.comment.author_association == 'OWNER' && github.event.comment.user.login == 'sapien3d' && startsWith(github.event.comment.body, '/kindred-manual-test-sign ')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: kindred-development-application
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Publish independently authenticated Test-only application authorizations
+        env:
+          GH_TOKEN: ${{ secrets.KINDRED_SOURCE_READER }}
+          REGISTRY_TOKEN: ${{ github.token }}
+          APPLICATION_KEY: ${{ secrets.KINDRED_APPLICATION_DEVELOPMENT_KEY_B64 }}
+          APPLICATION_PUBLIC_FINGERPRINT: ${{ vars.KINDRED_APPLICATION_DEVELOPMENT_PUBLIC_SHA256 }}
+          RELEASE_PUBLIC_FINGERPRINT: ${{ vars.KINDRED_RELEASE_PUBLIC_SHA256 }}
+          MANUAL_TEST_PUBLISH_ENABLED: ${{ vars.KINDRED_MANUAL_TEST_PUBLISH_ENABLED }}
+          EVENT_NAME: ${{ github.event_name }}
+          OWNER_REQUEST: ${{ github.event.comment.body }}
+        run: /usr/bin/python3 publish_manual_development_application.py
