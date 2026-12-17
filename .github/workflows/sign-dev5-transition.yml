@@ -1,0 +1,72 @@
+name: Exact Dev5 maintenance and Test bootstrap authorizations
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: AUTHORIZE EXACT DEV5 MAINTENANCE AND TEST ONLY
+        type: string
+        required: true
+      spend_confirmation:
+        description: NO ADDITIONAL BILLABLE COST
+        type: string
+        required: true
+      available_bytes:
+        description: Owner-confirmed remaining included Packages storage (at least 2000000 bytes)
+        type: string
+        required: true
+permissions: {}
+concurrency:
+  group: independent-kindred-authority
+  cancel-in-progress: false
+jobs:
+  pair:
+    if: github.repository == 'sapien3d/kindred-release-authority' && github.ref == 'refs/heads/main' && github.actor == 'sapien3d' && github.triggering_actor == 'sapien3d' && inputs.confirmation == 'AUTHORIZE EXACT DEV5 MAINTENANCE AND TEST ONLY' && inputs.spend_confirmation == 'NO ADDITIONAL BILLABLE COST'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: kindred-release-publisher
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Sign exact retained pair admission and hand off privately
+        env:
+          GH_TOKEN: ${{ secrets.KINDRED_SOURCE_READER }}
+          REGISTRY_TOKEN: ${{ github.token }}
+          SIGNING_KEY: ${{ secrets.KINDRED_RELEASE_KEY_B64 }}
+          PUBLIC_FINGERPRINT: ${{ vars.KINDRED_RELEASE_PUBLIC_SHA256 }}
+          OPERATION: pair
+          CONFIRMATION: ${{ inputs.confirmation }}
+          SPEND_CONFIRMATION: ${{ inputs.spend_confirmation }}
+          AVAILABLE_BYTES: ${{ inputs.available_bytes }}
+        run: /usr/bin/python3 -B sign_dev5_transition.py
+  application:
+    needs: pair
+    if: github.repository == 'sapien3d/kindred-release-authority' && github.ref == 'refs/heads/main' && github.actor == 'sapien3d' && github.triggering_actor == 'sapien3d' && inputs.confirmation == 'AUTHORIZE EXACT DEV5 MAINTENANCE AND TEST ONLY' && inputs.spend_confirmation == 'NO ADDITIONAL BILLABLE COST'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: kindred-development-application
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Sign exact manual Test bootstrap selection and hand off privately
+        env:
+          GH_TOKEN: ${{ secrets.KINDRED_SOURCE_READER }}
+          REGISTRY_TOKEN: ${{ github.token }}
+          SIGNING_KEY: ${{ secrets.KINDRED_APPLICATION_DEVELOPMENT_KEY_B64 }}
+          PUBLIC_FINGERPRINT: ${{ vars.KINDRED_APPLICATION_DEVELOPMENT_PUBLIC_SHA256 }}
+          RELEASE_FINGERPRINT: ${{ vars.KINDRED_RELEASE_PUBLIC_SHA256 }}
+          OPERATION: application
+          CONFIRMATION: ${{ inputs.confirmation }}
+          SPEND_CONFIRMATION: ${{ inputs.spend_confirmation }}
+          AVAILABLE_BYTES: ${{ inputs.available_bytes }}
+          DEVELOPMENT_PUBLISH_ENABLED: ${{ vars.KINDRED_DEVELOPMENT_PUBLISH_ENABLED }}
+        run: /usr/bin/python3 -B sign_dev5_transition.py
