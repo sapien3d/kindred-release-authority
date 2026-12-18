@@ -1,0 +1,32 @@
+name: Repair v0.20.2 Stable authorization transport
+on:
+  workflow_dispatch:
+    inputs:
+      public_key_hex:
+        description: Existing release publisher PUBLIC key (64 hex from signing summary)
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: independent-kindred-authority
+  cancel-in-progress: false
+jobs:
+  recover:
+    if: github.repository == 'sapien3d/kindred-release-authority' && github.ref == 'refs/heads/main' && github.actor == 'sapien3d' && github.triggering_actor == 'sapien3d'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    environment: kindred-release-publisher
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Recover immutable signed bytes without signing or building
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+          PUBLIC_FINGERPRINT: ${{ vars.KINDRED_RELEASE_PUBLIC_SHA256 }}
+          PUBLIC_KEY_HEX: ${{ inputs.public_key_hex }}
+        run: /usr/bin/python3 recover_v0202_transport.py
