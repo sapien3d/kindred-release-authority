@@ -1,4 +1,4 @@
-"""One-time Stable v0.20.2 transport recovery. No signing or image builds."""
+"""One-time Stable v0.20.2 transport recovery. Only signed data-image packaging."""
 import base64
 import gzip
 import hashlib
@@ -7,9 +7,12 @@ import io
 import json
 import os
 import re
+import subprocess
+import tempfile
 import tarfile
+from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from urllib.parse import urlencode, urljoin, urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
@@ -18,6 +21,8 @@ REPO = "sapien3d/kindred-installer"
 PREFIX = "/v2/" + REPO
 SOURCE = "73a057ac29a52dd79113e06356929ebd32f588ec"
 RECORD_SHA = "d016bbf2e48f67c3bf9d98bc90e67ae6a744350de6363ba470d7001ddd6d50a9"
+ORIGINAL = "sha256:18ab21cc2b7e4b9f19873b9e55c33308c4bc471f6b3c5423e5a2d0a22e1be494"
+ENVELOPE_SHA = "45241a4226ba8c2665cc1c04f519cbc72b6e959eb99c1cf5bf361b58b98c7773"
 FINGERPRINT = "b7d945f368c222bcf492dc01a8329cde72aecebf0a6e5eabaaefefedae7c5796"
 EXACT = "authorization-" + SOURCE
 STABLE = "authorization-stable"
@@ -128,18 +133,32 @@ class Registry:
         self.call("PUT", PREFIX + "/manifests/" + tag, raw, content_type=media, allowed=(201,))
         require(self.manifest(tag)[0] == raw, "Manifest readback mismatch: " + tag)
 
-    def put_config(self, raw):
-        d = digest(raw)
-        status, _, _ = self.call("HEAD", PREFIX + "/blobs/" + d, allowed=(200, 404))
-        if status == 404:
-            _, _, headers = self.call("POST", PREFIX + "/blobs/uploads/", b"", allowed=(202,))
-            loc = urlsplit(urljoin("https://" + HOST, headers.get("location", "")))
-            require(loc.scheme == "https" and loc.netloc == HOST and not loc.fragment
-                    and loc.path.startswith(PREFIX + "/blobs/uploads/"),
-                    "Unsafe config upload location")
-            path = loc.path + "?" + (loc.query + "&" if loc.query else "") + urlencode({"digest": d})
-            self.call("PUT", path, raw, content_type="application/octet-stream", allowed=(201,))
-        require(self.blob({"digest": d, "size": len(raw)}) == raw, "Config readback mismatch")
+def docker(*args, stdin=None):
+    """Same Docker CLI transport as the successful independent signer."""
+    env = {k: v for k, v in os.environ.items()
+           if k in ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "DOCKER_CONFIG")}
+    result = subprocess.run(["docker", *args], input=stdin, capture_output=True,
+                            timeout=180, env=env)
+    require(result.returncode == 0, "Docker metadata " + args[0] + " failed")
+    return result.stdout
+
+
+def push_metadata(release_raw):
+    """Repackage only the previously verified data file, no candidate image build."""
+    tag = HOST + "/" + REPO + ":" + STAGE
+    docker("login", HOST, "-u", os.environ["GITHUB_ACTOR"], "--password-stdin",
+           stdin=os.environ["REGISTRY_TOKEN"].encode())
+    try:
+        with tempfile.TemporaryDirectory(prefix="kindred-transport-repair-") as name:
+            folder = Path(name)
+            (folder / "release.json").write_bytes(release_raw)
+            (folder / "Dockerfile").write_text("FROM scratch\nCOPY release.json /release.json\n",
+                                                  encoding="ascii")
+            docker("build", "--network=none", "-t", tag, name)
+            docker("push", tag)
+    finally:
+        docker("logout", HOST)
+
 
 def child(reg, doc):
     if doc["mediaType"] in INDEX:
@@ -210,51 +229,44 @@ def main():
     key = Ed25519PublicKey.from_public_bytes(public)
     reg = Registry()
 
-    archived = reg.manifest(ARCHIVE, optional=True)
-    original_raw, original = archived or reg.manifest(EXACT)
+    original_raw, original = reg.manifest(ARCHIVE)
+    require(digest(original_raw) == ORIGINAL, "Preserved original digest differs from run 50358808489")
     source_manifest = child(reg, original)
     require(len(source_manifest.get("layers", [])) == 2, "Require original two-layer artifact")
     release_layer, provenance_layer = source_manifest["layers"]
     release_raw, diff_id = file_from_layer(reg, release_layer, "release.json")
     provenance_raw, _ = file_from_layer(reg, provenance_layer, "packaging-provenance.json")
     release = verify_documents(key, release_raw, provenance_raw)
+    require(sha(canonical(release)) == ENVELOPE_SHA, "Installer envelope differs from previous verified run")
     require(parse(reg.blob(source_manifest["config"])).get("rootfs", {}).get("diff_ids", [None])[0]
             == diff_id, "Original config does not bind release layer")
     print("Existing signature and retained provenance: PASS")
     print("Original authorization manifest:", digest(original_raw))
     print("Unchanged Installer envelope SHA256:", sha(canonical(release)))
 
-    media = source_manifest["mediaType"]
-    config_type = ("application/vnd.oci.image.config.v1+json" if media == OCI else
-                   "application/vnd.docker.container.image.v1+json")
-    config = canonical({"architecture": "amd64", "os": "linux", "config": {},
-                        "rootfs": {"type": "layers", "diff_ids": [diff_id]},
-                        "history": [{"created_by": "Retained unchanged signed release.json layer"}]})
-    manifest = canonical({"schemaVersion": 2, "mediaType": media,
-                          "config": {"mediaType": config_type, "digest": digest(config), "size": len(config)},
-                          "layers": [release_layer]})
-    allowed = (original_raw, manifest)
-    for tag in (EXACT, STABLE):
-        require(reg.manifest(tag)[0] in allowed, "Unexpected current authorization alias: " + tag)
+    # The earlier run successfully archived the original and stopped before
+    # either live alias changed. Never delete or overwrite that archive.
     existing_stage = reg.manifest(STAGE, optional=True)
-    require(existing_stage is None or existing_stage[0] == manifest, "Unexpected staging tag")
-
-    # Preserve the original index/manifest and its two unchanged blobs before any retag.
-    if archived is None:
-        reg.put_manifest(ARCHIVE, original_raw, original["mediaType"])
-    require(reg.manifest(ARCHIVE)[0] == original_raw, "Original preservation failed")
-    reg.put_config(config)
+    permitted_before = (original_raw,) if existing_stage is None else (original_raw, existing_stage[0])
+    for tag in (EXACT, STABLE):
+        require(reg.manifest(tag)[0] in permitted_before, "Unexpected current authorization alias: " + tag)
     if existing_stage is None:
-        reg.put_manifest(STAGE, manifest, media)
-
-    # Read back and enforce the Dev5 single-layer schema and exact retained bytes.
-    staged_raw, staged = reg.manifest(STAGE)
-    require(staged_raw == manifest and staged["mediaType"] in (OCI, DOCKER)
-            and len(staged["layers"]) == 1, "Dev5 transport check failed")
+        push_metadata(release_raw)
+    staged_raw, staged_root = reg.manifest(STAGE)
+    staged = child(reg, staged_root)
+    require(len(staged.get("layers", [])) == 1, "Dev5 transport check failed")
     recovered, recovered_diff = file_from_layer(reg, staged["layers"][0], "release.json")
-    require(recovered == release_raw and recovered_diff == diff_id
-            and reg.blob(staged["config"]) == config, "Staged data differs")
+    config = parse(reg.blob(staged["config"]))
+    require(recovered == release_raw and config.get("architecture") == "amd64"
+            and config.get("os") == "linux"
+            and config.get("rootfs", {}).get("diff_ids") == [recovered_diff],
+            "Staged data differs")
     verify_documents(key, recovered, provenance_raw)
+    require(reg.manifest(ARCHIVE)[0] == original_raw, "Original preservation failed")
+    # Use the verified immutable staging manifest verbatim; manifest PUT was
+    # already proven by the prior successful archive operation.
+    manifest, media = staged_raw, staged_root["mediaType"]
+    allowed = (original_raw, manifest)
     print("Dev5 single-layer compatibility readback: PASS")
 
     for tag in (EXACT, STABLE):
@@ -272,7 +284,7 @@ def main():
                   "Compatible authorization: `" + digest(manifest) + "`\n\n"
                   "Unchanged Installer envelope SHA256: `" + sha(canonical(release)) + "`\n\n"
                   "Original signed provenance preserved: `" + ARCHIVE + "`\n\n"
-                  "Dev5 single-layer format and both alias readbacks: PASS. No signing or image build.\n")
+                  "Dev5 single-layer format and both alias readbacks: PASS. No signing or application/maintenance image build.\n")
 
 if __name__ == "__main__":
     main()
