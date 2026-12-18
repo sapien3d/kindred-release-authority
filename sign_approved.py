@@ -133,9 +133,9 @@ def docker(*args,stdin=None):
 
 # Narrow v0.20.2 retained-artifact policy. No other version or packaging
 # recipe can enter this path; the legacy publisher gate remains unchanged.
-RETAINED_FIXED = {"format":"kindred-retained-stable-build-1","source":"73a057ac29a52dd79113e06356929ebd32f588ec","version":"0.20.2","functional_run":"50247008127","recovery_run":"50247008091","supervisor_run":"50247008112","installer_build_run":"50257658335","installer_build_attempt":"1","installer_ref":"ghcr.io/sapien3d/kindred-installer@sha256:5727b5f81241f9adbf29c299d0315da0bde67bdb3a2bca1ae97590c39f5a3730","installer_id":"sha256:6c461da041cb44008924df1ef11830f93a3382b19c569e8c938358997ae6e037","packaging_sha256":"6bd66d192ed1efa889479f3d0ee995a5415cb70a3fae0d91da6b3a1145146a65","packaging_source":"456a11874d787103846c701f2a50f21983a8ebb7"}
+RETAINED_FIXED = {"format":"kindred-retained-stable-build-1","source":"73a057ac29a52dd79113e06356929ebd32f588ec","version":"0.20.2","functional_run":"50247008127","recovery_run":"50247008091","supervisor_run":"50247008112","installer_build_run":"50257658335","installer_build_attempt":"1","installer_ref":"ghcr.io/sapien3d/kindred-installer@sha256:5727b5f81241f9adbf29c299d0315da0bde67bdb3a2bca1ae97590c39f5a3730","installer_id":"sha256:6c461da041cb44008924df1ef11830f93a3382b19c569e8c938358997ae6e037","packaging_sha256":"6bd66d192ed1efa889479f3d0ee995a5415cb70a3fae0d91da6b3a1145146a65","packaging_source":"ee4bddb6f46fee8513041de3616078996309b9a9"}
 RETAINED_BRANCH = "review/v0202-stable-retained-packaging"
-RETAINED_WORKFLOW_BLOB = "779d0148259dc614f3508c1ea39f4ef9559dbfa3"
+RETAINED_WORKFLOW_BLOB = "810b7760dac91436ab9314671246431c65dc0e82"
 RETAINED_STEPS = (
     "Checkout frozen Stable source",
     "Admit exact Stable qualification and immutable release",
