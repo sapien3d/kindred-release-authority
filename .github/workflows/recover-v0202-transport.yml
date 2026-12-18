@@ -24,7 +24,7 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
-      - name: Recover immutable signed bytes without signing or building
+      - name: Recover immutable signed bytes using metadata-only Docker transport
         env:
           REGISTRY_TOKEN: ${{ github.token }}
           PUBLIC_FINGERPRINT: ${{ vars.KINDRED_RELEASE_PUBLIC_SHA256 }}
