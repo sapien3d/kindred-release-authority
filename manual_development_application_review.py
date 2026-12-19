@@ -15,7 +15,7 @@ from verify_publisher_gate import api, REPO, SHA
 from sign_approved import canonical
 
 DOMAIN = b"kindred-application-development-manual-v1\x00"
-VERSION = re.compile(r"0\.20\.(0|1|2)-dev([1-9][0-9]{0,8})\Z")
+VERSION = re.compile(r"0\.20\.(0|1|2|3)-dev([1-9][0-9]{0,8})\Z")
 FIELDS = {"format", "source", "version", "baseline_commit", "baseline_version",
           "qualification", "destination"}
 
