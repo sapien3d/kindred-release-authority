@@ -1,0 +1,50 @@
+name: Exact v0.20.3 Supervisor-only protected signature
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: AUTHORIZE EXACT V0203 SUPERVISOR ONLY
+        type: string
+        required: true
+      approved_record_sha256:
+        description: Exact owner-reviewed private evidence digest
+        type: string
+        required: true
+      spend_confirmation:
+        description: NO ADDITIONAL BILLABLE COST
+        type: string
+        required: true
+      available_bytes:
+        description: Owner-confirmed remaining included Packages storage (at least 2000000 bytes)
+        type: string
+        required: true
+permissions: {}
+concurrency:
+  group: independent-kindred-authority
+  cancel-in-progress: false
+jobs:
+  supervisor:
+    if: github.repository == 'sapien3d/kindred-release-authority' && github.ref == 'refs/heads/main' && github.actor == 'sapien3d' && github.triggering_actor == 'sapien3d' && inputs.confirmation == 'AUTHORIZE EXACT V0203 SUPERVISOR ONLY' && inputs.spend_confirmation == 'NO ADDITIONAL BILLABLE COST' && inputs.approved_record_sha256 == 'db06d69577f1c1989d24948b41ea582cc8d6604b62e89a5736600d241e53fbec'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: kindred-release-publisher
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Review and sign the exact Supervisor and hand off privately
+        env:
+          GH_TOKEN: ${{ secrets.KINDRED_SOURCE_READER }}
+          REGISTRY_TOKEN: ${{ github.token }}
+          SIGNING_KEY: ${{ secrets.KINDRED_RELEASE_KEY_B64 }}
+          PUBLIC_FINGERPRINT: ${{ vars.KINDRED_RELEASE_PUBLIC_SHA256 }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          APPROVED_RECORD_SHA256: ${{ inputs.approved_record_sha256 }}
+          SPEND_CONFIRMATION: ${{ inputs.spend_confirmation }}
+          AVAILABLE_BYTES: ${{ inputs.available_bytes }}
+        run: /usr/bin/python3 -B activate_v0203_supervisor.py
+
